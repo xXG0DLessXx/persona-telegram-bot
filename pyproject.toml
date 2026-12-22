@@ -1,0 +1,24 @@
+[project]
+name = "tgbot"
+version = "2.0.0"
+description = "Telegram character bot with pluggable LLM providers (OpenAI-compatible, Anthropic, Gemini)"
+readme = "README.md"
+requires-python = ">=3.12"
+# Runtime versions are pinned in requirements.txt (used by the Docker image).
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC", "RUF"]
+ignore = [
+    "RUF001", # ambiguous unicode in strings (we send emoji and typographic quotes on purpose)
+    "RUF002",
+    "RUF003",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
