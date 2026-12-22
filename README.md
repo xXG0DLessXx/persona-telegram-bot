@@ -1,382 +1,267 @@
-# Telegram AI Chatbot with Shapes.inc & Tools
+# Telegram Character Bot
 
-This project is a Python-based Telegram bot that leverages the Shapes.inc platform (an OpenAI-compatible API) for conversational AI. It's designed to be extensible, allowing multiple bot "personalities" to run from the same codebase using Docker Compose and separate environment files.
+A Telegram bot that plays a character: one-on-one chats, group chats and forum topics, with its own
+memory, vision (photos, stickers, GIFs, videos), voice transcription, documents and optional tools.
+It talks to any OpenAI-compatible API or natively to Anthropic and Google Gemini. One container per
+character; each keeps its own SQLite database.
 
-The bot can:
-*   **Persist its state & settings:** Utilizes a **SQLite database** to save conversation histories, user authentication data, bot configuration, and now includes **user moderation status (ignored users) and detailed usage statistics**.
-*   **Authenticate Users:** Offers an `/auth_shapes` flow for users to link their Shapes.inc account, enabling personalized API interactions.
-*   Engage in text-based conversations.
-*   **Process Advanced Media:** Understand and respond to a wide range of media, including static images, **animated stickers (.tgs), video stickers (.webm), GIFs, and videos** by extracting key frames for visual context.
-*   Process voice messages sent by users (as direct voice messages or document attachments).
-*   **Process text from uploaded documents:** Supports `.txt`, `.md`, `.docx`, and `.odt` files.
-*   Utilize tools like a calculator, weather information, web search, creating polls, fetching game deals, moderating users, getting user/chat info, and generating anime-style images.
-*   Potentially generate images using Bing Image Creator (this feature remains experimental).
-*   **Support Telegram Group Topics:**
-    *   Maintain independent, **persistent** conversation histories per topic (and the general chat area) if `SEPARATE_TOPIC_HISTORIES` is enabled.
-    *   Operate its "free will" mode contextually within each topic/general area.
-    *   Allow **group administrators** to activate/deactivate the bot for listening to all messages within a specific topic.
-    *   Target tools (like polls) to the specific topic/chat where the command was issued.
-    *   Implement processing locks to handle messages sequentially within a given conversational context.
-*   In group chats (including topics), it can operate in a "free will" mode, occasionally interjecting into conversations based on recent message context within that specific chat/topic.
+v2 is a rewrite of the single-file v1 (`bot.py`, still in git history), which depended on the
+Shapes.inc API. Shapes.inc no longer exists, so the bot now brings its own character, history and
+memory. See [Migrating from v1](#migrating-from-v1).
 
-**Disclaimer:** This codebase is mostly the result of "vibe coding" and was developed rapidly, evolving from an older Poe.com Telegram bot. While new features like persistence and authentication have been added, it's functional but should be considered "quick and dirty." Significant cleanup, refactoring, and more robust error handling would be beneficial for production use. Some features, like the Bing Image generation, might be unreliable or broken.
+## Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Model providers](#model-providers)
+- [The character](#the-character)
+- [Commands](#commands)
+- [How it behaves in groups](#how-it-behaves-in-groups)
+- [Memory](#memory)
+- [Tools](#tools)
+- [Configuration](#configuration)
+- [Migrating from v1](#migrating-from-v1)
+- [Development](#development)
 
 ## Features
 
-*   **Database Persistence:** The bot uses a **SQLite database** to store its state, ensuring data is not lost on restart. This includes:
-    *   Conversation histories for every chat and topic.
-    *   User authentication tokens obtained from the Shapes.inc authentication flow.
-    *   Topic activation settings (`/activate` status).
-    *   **Bot configuration**, allowing settings to persist and be changed dynamically.
-    *   **User moderation data**, including a list of ignored (blocked) users and their expiration times.
-    *   **Detailed usage statistics** for messages and LLM API calls.
-*   **Advanced Message Formatting:** Uses the `telegramify-markdown` library to:
-    *   Intelligently split long messages without breaking markdown formatting.
-    *   Automatically render code blocks as image snippets or file attachments (e.g., `.py`, `.html`).
-*   **Shapes.inc User Authentication:**
-    *   A new `/auth_shapes` command initiates a secure, multi-step flow for users to connect their Shapes.inc account.
-    *   This allows the bot to make API calls on behalf of the authenticated user for a more personalized experience and memory.
-*   **Dynamic & Remote Configuration (Owner-Only):**
-    *   Bot settings are loaded from `.env` files at startup and can be **overridden by values stored in the database**.
-    *   New `/viewsettings` command to display the current bot configuration securely.
-    *   New `/setsetting` command allows bot owners to **change most settings on-the-fly** without restarting the bot. Changes are saved to the database and are persistent.
-*   **Statistics and Analytics (Owner-Only):**
-    *   The bot now logs detailed statistics for every message and LLM API call to its database.
-    *   A new `/stats` command provides a comprehensive overview of usage, including token counts, model usage, API call metrics, user/group activity, and more.
-*   **User Moderation System (Owner-Only & AI Tool):**
-    *   A persistent, database-backed system to ignore (block) users from interacting with the bot for a specified duration.
-    *   New owner commands (`/ignore`, `/unignore`, `/listignored`) for manual user management.
-    *   A new `manage_ignored_user` tool allows the AI to programmatically block users.
-*   **State-Aware API Interaction:** The bot now sends only the most recent message turn to the Shapes.inc API, relying on its stateful nature to reduce network overhead.
-*   **Conversational AI:** Powered by Shapes.inc (via `openai` library targeting a custom base URL).
-*   **Advanced Multi-Modal Input:** Can process text, voice messages, and text-based documents (`.txt`, `.md`, `.docx`, `.odt`), plus a wide range of visual media:
-    *   Static images (photos, stickers, documents).
-    *   **Animated Stickers (.tgs):** Renders keyframes to understand the animation.
-    *   **Video Stickers (.webm):** Extracts keyframes to understand the video loop.
-    *   **GIFs and Videos:** Extracts keyframes from `.mp4` and `.gif` files for visual context.
-    *   **Media Groups (Albums):** Intelligently groups photos/videos sent as an album into a single context before processing.
-*   **Tool Usage (Function Calling):**
-    *   `calculator`: Evaluates mathematical expressions.
-    *   `get_weather`: Fetches current, hourly, or daily weather forecasts.
-    *   `web_search`: Performs web searches using DuckDuckGo.
-    *   `create_poll_in_chat`: Creates a poll in the current chat/topic.
-    *   `get_game_deals`: Fetches information about free game giveaways.
-    *   `restrict_user_in_chat`: Temporarily mutes a user in the chat.
-    *   `get_user_info`: Retrieves comprehensive information about a chat member.
-    *   `get_chat_info`: Retrieves information about the current chat, such as title and member count.
-    *   `manage_ignored_user`: Blocks or unblocks a user from interacting with the bot.
-    *   `generate_anime_image`: Generates an anime-style image using Perchance API.
-*   **Image Generation (Experimental):** `/imagine` command using Bing Image Creator (requires `BING_AUTH_COOKIE`).
-*   **Telegram Group Topic Support:**
-    *   Configurable independent and persistent conversation histories per topic (and general chat) via `SEPARATE_TOPIC_HISTORIES`.
-    *   Free will mode, `/newchat`, and tool usage are scoped to the current topic/general chat.
-    *   `/activate` & `/deactivate`: **(Group Admin-only)** Bot listens to all messages in the current topic/general chat.
-    *   Caches topic names for better contextual understanding.
-    *   Introduced processing locks to ensure messages within the same conversational context are processed one at a time.
-*   **Group "Free Will" Mode:** Bot can spontaneously respond in group chats/topics based on configurable probability and message context specific to that chat/topic.
-*   **Granular Permissions:**
-    *   **Whitelist:** `ALLOWED_USERS` and `ALLOWED_CHATS` restrict who can interact with the bot.
-    *   **Ownership:** A separate `BOT_OWNERS` list grants administrative privileges for sensitive commands.
-    *   **Configurable Error Reporting:** `NOTIFY_OWNER_ON_ERROR` flag to enable/disable error DMs to the owner.
-*   **Conversation History Management:** `/newchat` command now clears the conversation history for the current chat/topic from both memory and the **database**. Note: This primarily affects the bot's local context. The bot now sends a more specific `X-Channel-Id` header that might help Shapes.inc with their history scoping.
-*   **Dockerized Deployment:** Easily run multiple bot instances with `docker-compose`, now with a **persistent data volume** for the database.
-*   **Dynamic Configuration:** Most settings are managed via environment variables.
-*   **Ignore Old Messages (Optional):** Can be configured to ignore messages received before the bot started up.
-*   **Dynamic Bot Commands:** Bot commands list in Telegram UI is updated on startup based on available features.
-*   **Concurrent Update Processing:** Bot is configured to handle multiple updates concurrently, with safety locks.
+- **Providers:** OpenAI-compatible adapter (OpenAI, OpenRouter, Groq, Mistral, xAI, DeepSeek, Together,
+  LM Studio, vLLM, llama.cpp, PersonaForge `/v1`, ...) plus native Anthropic (Messages API) and Gemini
+  (`google-genai`) adapters behind one interface: system prompt, history, images, tool calling.
+- **Character:** plain text/Markdown or SillyTavern-style character cards (JSON or PNG, V1-V3, with
+  greeting and example dialogue). `{{char}}` and `{{user}}` are filled in.
+- **History and memory:** every conversation is stored in SQLite (text only, never image data); older
+  messages are folded into a running summary; the character can remember facts about people.
+- **Groups:** answers when mentioned, replied to, (optionally) when its name is written, everywhere after
+  `/activate`, or now and then on its own ("free will"). It sees what was said before it was addressed.
+  Forum topics can have separate conversations; replies always land in the right topic.
+- **Media:** photos, image files, static/animated/video stickers, GIFs, videos and round video messages
+  (a few frames each), voice messages and audio (transcribed), text/Markdown/code, Word, OpenDocument
+  and PDF files, albums as one message, and the message being replied to.
+- **Robust:** per-conversation ordering, per-user and per-chat rate limits, retries with backoff for the
+  model and Telegram's flood control, fallback to the General topic when a topic disappears, plain-text
+  fallback for formatting errors, owner error reports (throttled), healthcheck, structured logs, token
+  never logged.
 
-## Tech Stack
+## Quick start
 
-*   **Python 3.11** (as per Dockerfile)
-*   **`sqlite3`**: Used for all database operations and data persistence.
-*   **`python-telegram-bot[ext]>=21.11,<22.0`**: For Telegram Bot API interaction.
-*   **`telegramify-markdown[mermaid]==0.5.1`**: For advanced markdown parsing and message sending.
-*   **`openai>=1.107.2,<2.0.0`**: To interact with the Shapes.inc API.
-*   **`python-dotenv>=1.1.0,<1.2.0`**: For managing environment variables.
-*   **`httpx[http2]>=0.27.0,<0.28.0`**: For making HTTP requests.
-*   **`pytz>=2025.2,<2026.0`**, **`beautifulsoup4>=4.13.5,<4.14.0`**: Used by weather and web search tools.
-*   **`BingImageCreator>=0.5.0,<0.6.0`**: (Optional) For the `/imagine` command.
-*   **`python-docx>=1.2.0,<2.0.0`**, **`odfpy>=1.4.1,<2.0.0`**: For reading `.docx` and `.odt` files.
-*   **`Pillow>=11.3.0,<11.4.0`**: For basic image processing, especially with GIFs.
-*   **`rlottie-python>=1.3.8,<1.4.0`**: For rendering frames from animated `.tgs` (Lottie) stickers.
-*   **`opencv-python>=4.12.0,<5.0.0`**: For extracting frames from video stickers (`.webm`) and other video formats.
-*   **`numpy>=2.2.0,<2.3.0`**: A core dependency for `opencv-python`.
-*   **Docker & Docker Compose**: For containerization and multi-bot deployment.
-
-## Prerequisites
-
-*   Python 3.10+ (3.11 recommended)
-*   pip (Python package installer)
-*   Docker and Docker Compose (if using Docker for deployment)
-*   A Telegram Bot Token for each bot instance.
-*   A Shapes.inc API Key.
-*   A Shapes.inc Shape Username/Vanity URL for each bot instance.
-*   A Shapes.inc App ID (required for the `/auth_shapes` command).
-*   Your own Telegram User ID to set as the `BOT_OWNERS`.
-*   (Optional) Bing Auth Cookie if you want to test/use the `/imagine` command.
-*   (Optional) `PERCHANCE_USER_KEY` if you want to use the `generate_anime_image` tool.
-
-## Setup and Configuration
-
-The bot is configured primarily through environment variables. The `docker-compose.yml` is set up to use a `common.env` file for shared settings and bot-specific `.env` files (e.g., `nova-ai.env`, `discordaddictamy.env`) for per-bot configurations.
-
-Note: The bot now uses a hierarchical settings system. At startup, it first loads default values from your `.env` files. It then connects to the database and loads any settings stored there, which **override** the defaults. This allows you to use the new owner commands to change settings while the bot is running, and those changes will be persistent.
-
-### 1. Environment Variables
-
-You'll need to create the following `.env` files in the project root:
-
-**a) `common.env` (for shared settings):**
-Create this file and populate it with settings common to all bot instances. See `example.env` for all possible variables.
-
-```ini
-# common.env
-SHAPESINC_API_KEY=your_shapes_inc_api_key_here
-SHAPESINC_APP_ID=your_shapes_inc_app_id_here # Required for /auth_shapes
-DATABASE_PATH=/data/bot_database.db # IMPORTANT: Path inside the container for persistent storage
-
-# --- Permissions & Administration ---
-# Optional: User and Chat Whitelisting (applies to all bots unless overridden)
-# ALLOWED_USERS=
-# ALLOWED_CHATS=
-
-# Bot Owners / Admins (comma-separated list of user IDs)
-# The first ID in this list will receive error reports if enabled.
-BOT_OWNERS=12345678
-
-# Control Error Notifications
-# Set to "false" to prevent the bot owner from being DMed with error reports.
-NOTIFY_OWNER_ON_ERROR=true
-# ------------------------------------
-
-# Optional: Override Shapes API Base URL
-# SHAPES_API_BASE_URL=https://api.shapes.inc/v1/
-
-# Free will settings
-GROUP_FREE_WILL_ENABLED=true
-GROUP_FREE_WILL_PROBABILITY=0.05 # 0.05 is 5%
-GROUP_FREE_WILL_CONTEXT_MESSAGES=5 # Number of recent messages within the topic/chat to consider
-
-# Optional: Sets whether each TOPIC/THREAD in a telegram group should be a separate chat history
-# Set to true for separate histories per topic, false for one history per group.
-SEPARATE_TOPIC_HISTORIES=true
-
-# Enable Tool Use
-ENABLE_TOOL_USE=true
-
-# Optional: Ignore messages older than bot startup time
-# IGNORE_OLD_MESSAGES_ON_STARTUP=false
-
-# Perchance user key for generate_anime_image tool
-# PERCHANCE_USER_KEY=your_perchance_user_key_here
-
-# Optional: Bing Image Creator Cookie (if you want to try /imagine)
-# BING_AUTH_COOKIE=your_bing_auth_cookie_here
+```bash
+cp example.env common.env        # shared: model, owners, defaults
+cp example.env nova.env          # per bot: BOT_TOKEN, PERSONA_NAME, overrides (delete the rest)
+mkdir nova_data
+echo "Nova is a cheerful astronomer who ..." > nova_data/persona.md
+sudo chown -R 10001:10001 nova_data   # the container runs as uid 10001
+docker compose up -d --build
+docker compose logs -f bot-nova
 ```
 
-**b) Bot-Specific `.env` Files (e.g., `nova-ai.env`):**
-For each bot instance defined in `docker-compose.yml`, create a corresponding `.env` file. These files **must** contain `BOT_TOKEN` and `SHAPESINC_SHAPE_USERNAME`.
+`docker-compose.yml` has one service per bot (`env_file: [common.env, <bot>.env]`, volume
+`./<bot>_data:/app/data`). Add a service block per character. Env files are git-ignored.
 
-Example for `nova-ai.env`:
-```ini
-# nova-ai.env
-BOT_TOKEN=your_telegram_bot_token_for_nova_ai_here
-SHAPESINC_SHAPE_USERNAME=nova-ai # The Shapes.inc username for this bot
+Without Docker (Python 3.12+):
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+set -a; . ./common.env; . ./nova.env; set +a
+DATABASE_PATH=nova_data/bot_database.db python -m tgbot          # run
+python -m tgbot check                                             # validate config, DB and persona
 ```
 
-Example for `discordaddictamy.env`:
-```ini
-# discordaddictamy.env
-BOT_TOKEN=your_telegram_bot_token_for_amy_here
-SHAPESINC_SHAPE_USERNAME=discordaddictamy
+## Model providers
+
+`LLM_PROVIDER` picks the adapter or a preset of the OpenAI-compatible adapter:
+
+| `LLM_PROVIDER` | Adapter | Base URL | Default `LLM_MODEL` | Key fallback |
+|---|---|---|---|---|
+| `openai` | OpenAI-compatible | api.openai.com | `gpt-5.4-mini` | `OPENAI_API_KEY` |
+| `anthropic` | native Anthropic SDK | api.anthropic.com | `claude-opus-5-5` | `ANTHROPIC_API_KEY` |
+| `gemini` | native `google-genai` | Gemini API | `gemini-3.8-flash` | `GEMINI_API_KEY`, `GOOGLE_API_KEY` |
+| `openrouter` | OpenAI-compatible | openrouter.ai/api/v1 | required | `OPENROUTER_API_KEY` |
+| `groq` | OpenAI-compatible | api.groq.com/openai/v1 | required | `GROQ_API_KEY` |
+| `mistral` | OpenAI-compatible | api.mistral.ai/v1 | `mistral-large-latest` | `MISTRAL_API_KEY` |
+| `xai` | OpenAI-compatible | api.x.ai/v1 | required | `XAI_API_KEY` |
+| `deepseek` | OpenAI-compatible | api.deepseek.com/v1 | `deepseek-chat` | `DEEPSEEK_API_KEY` |
+| `together` | OpenAI-compatible | api.together.xyz/v1 | required | `TOGETHER_API_KEY` |
+| `lmstudio` | OpenAI-compatible | localhost:1234/v1 | `local-model` | - |
+| `custom` | OpenAI-compatible | `LLM_BASE_URL` (required) | required | - |
+
+`LLM_BASE_URL` overrides any preset's URL (proxies, PersonaForge's `/v1`, a self-hosted server).
+Notes:
+
+- Anthropic: the SDK uses API version `2026-10-21`, which rejects `temperature`, so `LLM_TEMPERATURE`
+  is ignored there.
+- Gemini: function calling is done manually and the model's own turn is replayed unchanged inside a
+  tool loop, so thought signatures survive.
+- `<think>...</think>` blocks that some open models emit are removed.
+- Text-only models: set `LLM_VISION=false`; images are then mentioned instead of sent.
+- `SUMMARY_MODEL` can point summaries at a cheaper model of the same provider.
+
+## The character
+
+The first match wins:
+
+1. `PERSONA_FILE` - a `.md`/`.txt` file, or a character card `.json`/`.png` (relative paths are looked up
+   in the data dir).
+2. `<data dir>/persona.md`, `persona.txt`, `persona.json` or `persona.png`.
+3. `PERSONA_PROMPT`.
+
+`PERSONA_NAME` sets the name (v1's `SHAPESINC_SHAPE_USERNAME` still works); otherwise the card's name or
+the bot's Telegram name is used. `/reloadpersona` reloads the file without a restart. Cards contribute
+description, personality, scenario, greeting (used by `/start`), example dialogue, system prompt and
+post-history instructions.
+
+The text the bot adds around the character is short and never calls it an AI or a story: where it is
+(private chat with whom, which group/topic, who is around), the current time, the running summary,
+remembered facts, and for free-will replies a one-line hint to keep it short.
+
+## Commands
+
+| Command | Who | What |
+|---|---|---|
+| `/start` | everyone | Greeting (the card's first message if there is one) |
+| `/help` | everyone | Commands, how to address the bot, active tools |
+| `/newchat` (`/reset`) | everyone | Forget the conversation in this chat/topic (memories stay) |
+| `/retry` | everyone | Delete the last reply and answer the last message again |
+| `/memories` | everyone | What the character remembers about you, with ids |
+| `/forget <id>` / `/forget all` | everyone | Delete your memories |
+| `/imagine <text>` | everyone | Create a picture (only if `IMAGE_MODEL` is set) |
+| `/activate` / `/deactivate` | group admins, owners | Answer every message in this chat/topic, or only when addressed |
+| `/stats` | owners | Users, groups, 30-day traffic, top groups, model calls, tokens, models |
+| `/ignore <id> <30m\|2h\|1d\|1w> [reason]` | owners | Ignore a user everywhere |
+| `/unignore <id>`, `/listignored` | owners | Manage the ignore list |
+| `/viewsettings` | owners | All settings (secrets hidden; `*` = changeable at runtime) |
+| `/setsetting KEY value` | owners | Change a runtime setting; saved in the DB and applied on every start. `KEY default` removes the override |
+| `/persona`, `/reloadpersona` | owners | Show / reload the character |
+
+Owners (`BOT_OWNERS`) see the owner commands in their command menu in a private chat with the bot.
+
+## How it behaves in groups
+
+- It reads every message (text, and short placeholders like `[photo]` for media it was not asked about)
+  so it knows what happened before someone talks to it.
+- It answers when: the chat/topic was `/activate`d, someone replies to it, someone `@mentions` it, the
+  character's name appears (`RESPOND_TO_NAME=true`), or by chance (`GROUP_FREE_WILL_ENABLED`,
+  `GROUP_FREE_WILL_PROBABILITY`; such replies see only the last `GROUP_FREE_WILL_CONTEXT_MESSAGES`
+  messages and use no tools; they are skipped while it is busy in that conversation).
+- Answers quote the message they respond to (`REPLY_QUOTE_IN_GROUPS`).
+- Forums: with `SEPARATE_TOPIC_HISTORIES=true` every topic is its own conversation; topic names are
+  learned from Telegram's topic events and told to the character.
+- When a group is upgraded to a supergroup, history, memories and activations move along.
+
+## Memory
+
+- **History:** every message of a conversation (chat, or chat + topic) is stored as text. Each reply sees
+  the last `HISTORY_MAX_MESSAGES` messages within `HISTORY_MAX_CHARS` characters. Media is stored as
+  placeholders or transcripts, documents as their first 2000 characters. `HISTORY_RETENTION` caps rows
+  per conversation.
+- **Summary** (`SUMMARY_ENABLED`): once 20 messages beyond the window have piled up, the oldest are folded
+  into short notes kept per conversation and given to the character as "Earlier in this chat".
+- **Facts** (`MEMORY_ENABLED`, needs `ENABLE_TOOL_USE`): the character can `remember` short notes about the
+  person it talks to, someone else or the whole group, and `forget_memory` wrong ones. Notes about the
+  people in the current window are part of every prompt (max 30 per person). Users see and delete theirs
+  with `/memories` and `/forget`.
+
+## Tools
+
+Enable with `ENABLE_TOOL_USE=true`; `ACTIVE_TOOLS` limits the set (empty = all available, `none` = none).
+
+| Tool | Notes |
+|---|---|
+| `calculator` | Safe arithmetic (no `eval`), common math functions, guards against huge results |
+| `get_weather` | Open-Meteo (keyless): current, hourly, daily up to 16 days; Open-Meteo geocoding, OpenStreetMap fallback |
+| `web_search` | SearXNG (`SEARXNG_URL`, JSON output enabled) or Brave (`BRAVE_SEARCH_API_KEY`); without either, Wikipedia search |
+| `get_game_deals` | Free game giveaways from GamerPower (keyless) |
+| `create_poll_in_chat` | Posts a poll in the current chat/topic |
+| `get_chat_info`, `get_user_info` | Groups only |
+| `restrict_user_in_chat` | Groups only; mutes for up to 7 days; needs admin rights; never admins or owners |
+| `manage_ignored_user` | Ignore someone for up to 24 h (never owners or itself) |
+| `remember`, `forget_memory` | Long-term memory, see above |
+| `generate_image` | OpenAI-compatible images API (`IMAGE_MODEL`, `IMAGE_BASE_URL`, `IMAGE_API_KEY`) |
+
+While tools run, a short "🛠️ tool…" status message is shown and removed afterwards (`SHOW_TOOL_STATUS`).
+
+## Configuration
+
+Every variable is listed with its default in [`example.env`](example.env). Empty values mean "default".
+The most important ones: `BOT_TOKEN`, `PERSONA_NAME` + a persona, `LLM_PROVIDER`, `LLM_API_KEY`,
+`LLM_MODEL`, `BOT_OWNERS`. Voice transcription needs `STT_MODEL` (e.g. OpenAI `whisper-1`; uses the
+OpenAI key when `STT_BASE_URL` and `STT_API_KEY` are empty), image creation needs `IMAGE_MODEL`.
+
+Runtime settings changed with `/setsetting` are stored in the database (`bot_settings`) and override the
+env files on every start, as in v1.
+
+Operations:
+
+- `python -m tgbot healthcheck` is the Docker `HEALTHCHECK`: the bot writes a heartbeat every 30 s.
+- `LOG_FORMAT=json` gives one JSON object per line; `LOG_LEVEL` sets the level. The bot token is redacted
+  and HTTP client request logs (which contain it) are silenced.
+- The image runs as an unprivileged user (uid 10001) with memory limits from the compose file.
+
+## Migrating from v1
+
+1. **Data directories are reused as they are.** On first start the database is migrated in place
+   (versioned with `PRAGMA user_version`): settings, ignore list, activations and statistics are kept;
+   the readable text of the stored v1 histories (last 50 messages per conversation, without the base64
+   images that made some databases huge) is imported as conversation history; the old table is kept as
+   `legacy_conversation_histories` and the Shapes login tokens (`user_tokens`) are deleted. Back up the
+   `*_data` folders first anyway.
+2. **Permissions:** v1 ran as root, so `*_data` and the databases belong to root. v2 runs as uid 10001:
+   `sudo chown -R 10001:10001 ./*_data`.
+3. **Env files:** keep `BOT_TOKEN`, `SHAPESINC_SHAPE_USERNAME` (or rename to `PERSONA_NAME`) and all
+   behaviour settings. Add to `common.env`: `LLM_PROVIDER`, `LLM_API_KEY`, optionally `LLM_MODEL`.
+   Add a character per bot (`<bot>_data/persona.md`, a card, or `PERSONA_PROMPT`) - Shapes kept the
+   character on its side, so this has to be written down once.
+4. **Reclaim space** (optional, after checking the imported history): `docker compose run --rm <service>
+   python -m tgbot drop-legacy` drops the old table and runs `VACUUM`.
+5. **Compose:** the new `docker-compose.yml` no longer needs the `DATABASE_PATH` environment entry (the
+   image sets it); otherwise services keep the same shape.
+
+| v1 | v2 |
+|---|---|
+| `SHAPESINC_API_KEY`, `SHAPESINC_APP_ID`, `SHAPES_API_BASE_URL`, `SHAPES_AUTH_BASE_URL` | removed: `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` |
+| `SHAPESINC_SHAPE_USERNAME` | `PERSONA_NAME` (old name still read) |
+| - | `PERSONA_PROMPT`, `PERSONA_FILE`: the character (see above) |
+| `PERCHANCE_USER_KEY` / `generate_anime_image` | removed (Perchance blocks server clients): `IMAGE_*` / `generate_image` (the old tool name in `ACTIVE_TOOLS` is mapped) |
+| `BING_AUTH_COOKIE`, `/imagine`, `/setbingcookie` | Bing Image Creator is dead; `/imagine` now uses `IMAGE_MODEL` |
+| `/auth_shapes`, `/cancel`, `/setperchancekey` | removed |
+| `ACTIVE_TOOLS=` (empty = no tools) | empty = default (all); use `ACTIVE_TOOLS=none` or `ENABLE_TOOL_USE=false` |
+| `web_search` via DuckDuckGo HTML | DuckDuckGo blocks bots: SearXNG / Brave / Wikipedia |
+| `GROUP_FREE_WILL_CONTEXT_MESSAGES` | same meaning (messages a free-will reply sees) |
+| `IGNORE_OLD_MESSAGES_ON_STARTUP` | same; also drops Telegram's pending queue at start |
+| - | new: `RESPOND_TO_NAME`, `REPLY_QUOTE_IN_GROUPS`, `SHOW_TOOL_STATUS`, `HISTORY_*`, `SUMMARY_*`, `MEMORY_ENABLED`, `RATE_LIMIT_*`, `STT_*`, `IMAGE_*`, `SEARXNG_URL`, `BRAVE_SEARCH_API_KEY`, `TIMEZONE`, `MAX_*`, `LOG_*` |
+
+Behaviour changes worth knowing: errors are no longer posted into chats (users get a short message,
+owners a throttled DM with the traceback); the bot quotes the message it answers in groups; it sees
+group messages it was not addressed in; video notes, PDFs, audio files, polls, locations and dice are
+understood; voice needs `STT_MODEL`.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+ruff check . && ruff format --check .
+pytest
 ```
 
-**Important:**
-*   Copy `example.env` to get a template for all variables.
-*   The variables `BOT_TOKEN` and `SHAPESINC_SHAPE_USERNAME` are **required** in the bot-specific `.env` files.
-*   Do **not** commit your actual `.env` files to version control. They are included in `.gitignore`.
+Layout:
 
-### 2. Local Setup (for development or running a single instance without Docker)
+```
+tgbot/
+  __main__.py        entry point (run, check, healthcheck, drop-legacy)
+  app.py             wiring and startup/shutdown
+  config.py          settings (env + runtime overrides)
+  persona.py         character loading (text, cards)
+  services.py        long-lived objects, owner error reports, lock pool
+  moderation.py      ignore list, allow-lists, rate limiter, durations
+  providers/         base types + openai_compat, anthropic_native, gemini_native, factory (presets)
+  conversation/      turn model, placement/trigger/prompt helpers, engine (tool loop), service, summary
+  media/             frame extraction (Pillow, PyAV, rlottie), documents, transcription, Telegram media reader
+  storage/           aiosqlite database and versioned migrations
+  telegram/          handlers/commands, Update -> turn adapter, album collector, Telegram I/O
+  tools/             registry and the tools
+tests/               pytest, no network: fake Telegram, fake providers/SDK clients, mocked HTTP, temp DBs
+```
 
-If you want to run a single bot instance locally without Docker:
-
-1.  **Clone the repository:**
-    ```bash
-    git clone https://github.com/xXG0DLessXx/shapes-inc-telegram-bot
-    cd shapes-inc-telegram-bot
-    ```
-
-2.  **Create a virtual environment (recommended):**
-    ```bash
-    python -m venv venv
-    source venv/bin/activate  # On Windows: venv\Scripts\activate
-    ```
-
-3.  **Install dependencies:**
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-4.  **Create a single `.env` file in the project root:**
-    This file must contain all necessary variables, including `BOT_TOKEN`, `SHAPESINC_SHAPE_USERNAME`, `SHAPESINC_API_KEY`, `SHAPESINC_APP_ID`, `BOT_OWNERS`, and a local `DATABASE_PATH` (e.g., `DATABASE_PATH=bot_database.db`).
-
-    ```ini
-    # .env (for local, single bot run)
-    BOT_TOKEN=your_telegram_bot_token_here
-    SHAPESINC_API_KEY=your_shapes_inc_api_key_here
-    SHAPESINC_SHAPE_USERNAME=your_shape_username_here
-    SHAPESINC_APP_ID=your_shapes_inc_app_id_here
-    BOT_OWNERS=your_telegram_user_id_here
-    DATABASE_PATH=bot_database.db
-
-    # Free will settings
-    GROUP_FREE_WILL_ENABLED=true
-    GROUP_FREE_WILL_PROBABILITY=0.05
-    GROUP_FREE_WILL_CONTEXT_MESSAGES=5
-    
-    # Optional: Sets whether each TOPIC/THREAD in a telegram group should be a separate chat history
-    SEPARATE_TOPIC_HISTORIES=true
-    
-    # Enable Tool Use
-    ENABLE_TOOL_USE=true
-    
-    # Control Error Notifications
-    NOTIFY_OWNER_ON_ERROR=true
-    
-    # Optional settings
-    # IGNORE_OLD_MESSAGES_ON_STARTUP=false
-    # PERCHANCE_USER_KEY=your_perchance_user_key_here
-    # BING_AUTH_COOKIE=your_bing_auth_cookie_here
-    ```
-
-### 3. Docker Setup (Recommended for multi-bot deployment)
-
-1.  Ensure Docker and Docker Compose are installed.
-2.  Clone the repository (if not already done).
-3.  Create the `common.env` file and all required bot-specific `.env` files as described above.
-4.  **Build the Docker image:**
-    ```bash
-    docker-compose build
-    ```
-5.  **Run all defined bot services in detached mode:**
-    ```bash
-    docker-compose up -d
-    ```
-
-## Running the Bot
-
-### Locally (Single Instance)
-
-1.  Set up your `.env` file and install dependencies as described in "Local Setup".
-2.  Activate your virtual environment.
-3.  Run the bot:
-    ```bash
-    python bot.py
-    ```
-    The bot will start polling for updates. Press `CTRL+C` to stop.
-
-### With Docker Compose (Multiple Instances)
-
-1.  Ensure you have set up `common.env` and all required bot-specific `.env` files.
-2.  **Build the Docker image:**
-    (Only needed once, or when `Dockerfile` or `requirements.txt` change)
-    ```bash
-    docker-compose build
-    ```
-
-3.  **Run all defined bot services in detached mode:**
-    ```bash
-    docker-compose up -d
-    ```
-
-4.  **To run specific bot(s):**
-    ```bash
-    docker-compose up -d bot-nova-ai  # Runs only nova-ai
-    docker-compose up -d bot-nova-ai bot-discordaddictamy # Runs both
-    ```
-
-5.  **To view logs:**
-    ```bash
-    docker-compose logs -f              # Logs for all services
-    docker-compose logs -f bot-nova-ai  # Logs for a specific service
-    ```
-
-6.  **To stop the bots:**
-    ```bash
-    docker-compose down
-    ```
-
-A `bot_data` directory will be created in your project folder, containing the persistent SQLite database from the Docker volume.
-
-## Available Commands
-
-*   `/start`: Displays a welcome message.
-*   `/help`: Shows this help message, including available tools and free will status.
-*   `/auth_shapes`: Starts the process to connect your Shapes.inc account.
-*   `/cancel`: Aborts a multi-step process like authentication.
-*   `/newchat`: Clears the bot's side of the conversation history for the current chat/topic. The bot now sends a specific `X-Channel-Id` header that might help Shapes.inc with their history scoping.
-*   `/activate`: **(Group Admin-only)** Makes the bot respond to every message in the current group/topic.
-*   `/deactivate`: **(Group Admin-only)** Stops the bot from responding to every message in the current group/topic.
-*   `/imagine <prompt>`: (Experimental) Generates images using Bing Image Creator.
-*   `/stats`: **(Bot Owner-only)** View bot usage statistics.
-*   `/ignore <id> <duration> [reason]`: **(Bot Owner-only)** Block a user from interacting with the bot.
-*   `/unignore <id>`: **(Bot Owner-only)** Unblock a user.
-*   `/listignored`: **(Bot Owner-only)** List all currently blocked users.
-*   `/setbingcookie <cookie_value>`: **(Bot Owner-only)** Updates the Bing authentication cookie **and saves it to the database**. Restricted to users listed in `BOT_OWNERS`.
-*   `/viewsettings`: **(Bot Owner-only)** Displays the current bot configuration, hiding sensitive values.
-*   `/setsetting <NAME> <value>`: **(Bot Owner-only)** Changes a setting's value on-the-fly and saves it to the database.
-*   `/setperchancekey <key>`: **(Bot Owner-only)** Sets the Perchance API key and saves it.
-
-### How to Interact with the Bot
-
-You can interact with the bot in several ways:
-
-**In Direct Messages:**
-*   Send it any text message.
-*   Send it an image (with or without a caption, or as a document).
-*   Send it a voice message (or as an audio document).
-*   Send it a text document (`.txt`, `.md`, `.docx`, `.odt`).
-
-**In Group chats (including those with Topics):**
-*   Reply directly to one of the bot's messages.
-*   Mention the bot by its username (e.g., `@your_bot_username <your message>`).
-*   If a group admin has used `/activate`, the bot will respond to all messages in that specific context.
-*   Wait for it to interject based on its "free will" settings for that specific chat/topic.
-
-## Important Notes & Known Issues
-
-*   **Persistence & Data**: The bot uses a SQLite database. When using Docker, this file is stored in a named volume (`bot_data`) to ensure it persists.
-*   **Admin vs. Owner Controls**: Group-level commands like `/activate` are restricted to **group administrators**. Bot-level administrative commands like `/setbingcookie` or `/ignore` are restricted to **bot owners** defined in the `.env` file.
-*   **Security:** Be very careful with your API keys, bot tokens, and `SHAPESINC_APP_ID`. Do not commit `.env` files containing secrets.
-*   **Code Quality:** As stated, this is "quick and dirty" code. It's functional but could benefit from significant refactoring.
-*   **Advanced Media Processing:** The bot now processes animated/video stickers, GIFs, and videos by extracting a limited number of frames to send to the vision model. This provides context but is not a full video analysis. File size limits are in place to prevent excessive processing.
-*   **Media Group (Album) Handling:** When you send multiple images/videos as an album, the bot will wait a moment to collect all of them before processing them as a single, combined message.
-*   **Anime Image Generation (`generate_anime_image` tool):** This tool uses the Perchance API and requires a `PERCHANCE_USER_KEY`.
-*   **Voice/Audio Message Processing:** The bot sends the Telegram-provided URL for audio messages directly to the Shapes.inc API. The API must be able to access and process these URLs.
-*   **Document Processing:** The bot can extract text from `.txt`, `.md`, `.docx`, and `.odt` files. There's a `MAX_TEXT_FILE_SIZE` limit (default 500KB).
-*   **Telegram Topic Support Details:**
-    *   The `SEPARATE_TOPIC_HISTORIES` variable controls whether conversation history is scoped per-topic or per-group.
-    *   The bot sends a specific `X-Channel-Id` (e.g., `chatid_topicid` or `chatid_general`) to the Shapes.inc API, which should help the API scope its context.
-    *   If `IGNORE_OLD_MESSAGES_ON_STARTUP` is set to `true`, the bot will skip processing messages that occurred before it started.
-*   **Concurrent Updates & Locking:** The bot processes updates concurrently. To prevent race conditions, a locking mechanism ensures that messages for a specific chat/topic are handled one by one.
-*   **Dynamic Settings System:** The bot's configuration is now dynamic. Bot owners can use the `/setsetting` command to change values like `GROUP_FREE_WILL_PROBABILITY` or the list of `ACTIVE_TOOLS` without a restart. The new values are immediately applied and saved to the database. The `.env` files are now primarily used to set the initial defaults.
-
-## Contributing
-
-This project was developed rapidly. If you wish to improve it:
-1.  Fork the repository.
-2.  Create a new branch (`git checkout -b feature/your-feature-name`).
-3.  Make your changes.
-4.  Commit your changes (`git commit -am 'Add some feature'`).
-5.  Push to the branch (`git push origin feature/your-feature-name`).
-6.  Create a new Pull Request.
-
-Focus areas for improvement could include:
-*   Refactoring `bot.py` into smaller, more manageable modules.
-*   Adding unit and integration tests.
-*   Improving error handling and user feedback, especially for tool failures.
-*   Stabilizing or replacing the Bing Image generation feature.
-
-## License
-
-This project is currently unlicensed. Feel free to use it as a base, but be mindful of the disclaimers.
+The bot uses python-telegram-bot (v22): it was already the base of v1, covers the whole Bot API with
+typed objects, and its `CommandHandler`, filters and polling lifecycle fit a single-process bot well.
