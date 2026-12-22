@@ -1,3 +1,22 @@
-!example.env
+# Secrets: every env file except the example
 *.env
+.env*
+!example.env
+
+# Bot data (SQLite databases, persona files of real bots)
+*_data/
+data/
 *.db
+*.db-wal
+*.db-shm
+
+# Python / tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+logs/
+*.log

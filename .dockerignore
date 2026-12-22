@@ -1,10 +1,5 @@
-__pycache__/
-*.pyc
-*.pyo
-.git
-.gitignore
-.env # Crucial: Do NOT include your .env file with secrets in the Docker image
-venv/
-.DS_Store
-*.log
-logs/ # If you are logging to files and don't want old logs in the image
+# Only the package and requirements go into the image.
+*
+!requirements.txt
+!tgbot/
+tgbot/**/__pycache__
