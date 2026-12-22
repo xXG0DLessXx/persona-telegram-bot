@@ -170,7 +170,7 @@ Enable with `ENABLE_TOOL_USE=true`; `ACTIVE_TOOLS` limits the set (empty = all a
 |---|---|
 | `calculator` | Safe arithmetic (no `eval`), common math functions, guards against huge results |
 | `get_weather` | Open-Meteo (keyless): current, hourly, daily up to 16 days; Open-Meteo geocoding, OpenStreetMap fallback |
-| `web_search` | SearXNG (`SEARXNG_URL`, JSON output enabled) or Brave (`BRAVE_SEARCH_API_KEY`); without either, Wikipedia search |
+| `web_search` | SearXNG (`SEARXNG_URL`, JSON output enabled) or Brave (`BRAVE_SEARCH_API_KEY`); without either, DuckDuckGo (keyless, as in v1), and Wikipedia search when DuckDuckGo asks for a bot check |
 | `get_game_deals` | Free game giveaways from GamerPower (keyless) |
 | `create_poll_in_chat` | Posts a poll in the current chat/topic |
 | `get_chat_info`, `get_user_info` | Groups only |
@@ -226,7 +226,7 @@ Operations:
 | `BING_AUTH_COOKIE`, `/imagine`, `/setbingcookie` | Bing Image Creator is dead; `/imagine` now uses `IMAGE_MODEL` |
 | `/auth_shapes`, `/cancel`, `/setperchancekey` | removed |
 | `ACTIVE_TOOLS=` (empty = no tools) | empty = default (all); use `ACTIVE_TOOLS=none` or `ENABLE_TOOL_USE=false` |
-| `web_search` via DuckDuckGo HTML | DuckDuckGo blocks bots: SearXNG / Brave / Wikipedia |
+| `web_search` via DuckDuckGo HTML | Kept as the keyless default, requested as v1 did; when DuckDuckGo answers with its bot check, Wikipedia answers instead. SearXNG / Brave take precedence when configured |
 | `GROUP_FREE_WILL_CONTEXT_MESSAGES` | same meaning (messages a free-will reply sees) |
 | `IGNORE_OLD_MESSAGES_ON_STARTUP` | same; also drops Telegram's pending queue at start |
 | - | new: `RESPOND_TO_NAME`, `REPLY_QUOTE_IN_GROUPS`, `SHOW_TOOL_STATUS`, `HISTORY_*`, `SUMMARY_*`, `MEMORY_ENABLED`, `RATE_LIMIT_*`, `STT_*`, `IMAGE_*`, `SEARXNG_URL`, `BRAVE_SEARCH_API_KEY`, `TIMEZONE`, `MAX_*`, `LOG_*` |

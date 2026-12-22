@@ -1,9 +1,11 @@
-"""Web search. v1 scraped duckduckgo.com/html, which now answers bots with an "anomaly" challenge.
+"""Web search.
 
 Backends, first configured wins:
 - SearXNG (``SEARXNG_URL``, self-hosted, JSON output enabled) - free, recommended
 - Brave Search API (``BRAVE_SEARCH_API_KEY``)
-- Wikipedia search (keyless fallback; encyclopedic topics only)
+- DuckDuckGo's HTML page, keyless, requested exactly as v1 did (GET, httpx's own User-Agent). DuckDuckGo
+  sometimes answers with a bot check (HTTP 202, "anomaly"); whether it does depends on the address and the
+  client. Then, or without results, Wikipedia search is used (encyclopedic topics only).
 """
 
 from __future__ import annotations
@@ -11,6 +13,9 @@ from __future__ import annotations
 import html
 import re
 from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+import httpx
 
 from .base import USER_AGENT, Tool, ToolContext, ToolError
 
@@ -27,7 +32,51 @@ def backend_name(ctx_settings: Any) -> str:
         return "searxng"
     if ctx_settings.brave_search_api_key:
         return "brave"
-    return "wikipedia"
+    return "duckduckgo"
+
+
+_DDG_LINK = re.compile(r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S)
+_DDG_SNIPPET = re.compile(r'class="result__snippet"[^>]*>(.*?)</(?:a|div)>', re.S)
+_DDG_TIME = {"day": "d", "week": "w", "month": "m", "year": "y"}
+
+
+def parse_duckduckgo(page: str) -> list[dict[str, str]]:
+    """Results of duckduckgo.com/html, without ads; links unwrapped from DuckDuckGo's redirect (``uddg``)."""
+    results: list[dict[str, str]] = []
+    blocks = re.split(r"\bresult__body\b", page)[1:] or [page]
+    for block in blocks:
+        link = _DDG_LINK.search(block)
+        if not link:
+            continue
+        url = html.unescape(link.group(1))
+        if url.startswith("//"):
+            url = "https:" + url
+        target = parse_qs(urlparse(url).query).get("uddg")
+        if target:
+            url = target[0]
+        if "duckduckgo.com/y.js" in url:
+            continue
+        snippet = _DDG_SNIPPET.search(block)
+        text = _clean(snippet.group(1) if snippet else "")
+        results.append({"title": _clean(link.group(2)), "url": url, "snippet": text})
+        if len(results) >= MAX_RESULTS:
+            break
+    return results
+
+
+async def search_duckduckgo(ctx: ToolContext, query: str, time_range: str | None, region: str) -> list[dict[str, str]]:
+    """Empty when DuckDuckGo asks for a bot check (HTTP 202) or finds nothing."""
+    params = {"q": query, "kl": region, "df": _DDG_TIME.get(time_range or "", ""), "kp": "-2"}
+    resp = await ctx.http.get(
+        "https://duckduckgo.com/html/",
+        params=params,
+        headers={"User-Agent": f"python-httpx/{httpx.__version__}"},
+        follow_redirects=True,
+    )
+    if resp.status_code == 202 or "anomaly" in resp.text[:20_000].lower():
+        return []
+    resp.raise_for_status()
+    return parse_duckduckgo(resp.text)
 
 
 async def search_searxng(ctx: ToolContext, query: str, time_range: str | None) -> list[dict[str, str]]:
@@ -111,7 +160,14 @@ async def _handler(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     elif backend == "brave":
         results = await search_brave(ctx, query, time_range)
     else:
-        results = await search_wikipedia(ctx, str(args["query"]), str(args.get("language") or "en"))
+        language = str(args.get("language") or "en")
+        try:
+            results = await search_duckduckgo(ctx, query, time_range, str(args.get("region") or ""))
+        except httpx.HTTPError:
+            results = []
+        if not results:
+            backend = "wikipedia"
+            results = await search_wikipedia(ctx, str(args["query"]), language)
     if not results:
         return {"query": query, "results": [], "note": "No results."}
     return {"query": query, "source": backend, "results": results}
@@ -130,6 +186,7 @@ TOOL = Tool(
             },
             "time_range": {"type": "string", "enum": ["day", "week", "month", "year"]},
             "language": {"type": "string", "description": "Two-letter language code, e.g. 'en', 'de'."},
+            "region": {"type": "string", "description": "Optional DuckDuckGo region, e.g. 'de-de', 'us-en'."},
         },
         "required": ["query"],
     },

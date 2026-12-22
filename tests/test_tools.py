@@ -88,8 +88,27 @@ def test_weather_hourly_starts_now() -> None:
     ]
 
 
+DDG_PAGE = """<div class="result results_links"><div class="links_main links_deep result__body">
+<h2 class="result__title"><a rel="nofollow" class="result__a"
+ href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fopen-meteo.com%2F&amp;rut=x">Open-Meteo &amp; <b>Weather</b></a></h2>
+<a class="result__snippet" href="#">Free <b>weather</b> API</a></div></div>
+<div class="result__body"><a class="result__a" href="https://duckduckgo.com/y.js?ad=1">Ad</a></div>"""
+
+
 async def test_web_search_backends(services) -> None:
+    def ddg(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "duckduckgo.com" and request.url.params["kp"] == "-2"
+        assert request.headers["User-Agent"].startswith("python-httpx/")
+        return httpx.Response(200, text=DDG_PAGE)
+
+    out = await run(services, "web_search", {"query": "weather api"}, ddg)
+    assert out["source"] == "duckduckgo" and out["results"] == [
+        {"title": "Open-Meteo & Weather", "url": "https://open-meteo.com/", "snippet": "Free weather API"}]  # fmt: skip
+
+    # DuckDuckGo's bot check (HTTP 202): Wikipedia answers instead.
     def wiki(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "duckduckgo.com":
+            return httpx.Response(202, text="<html>anomaly</html>")
         assert request.url.host == "de.wikipedia.org"
         return httpx.Response(
             200, json={"query": {"search": [{"title": "Komet", "snippet": "<b>Ein</b> K&ouml;rper"}]}}
