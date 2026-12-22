@@ -1,7 +1,6 @@
 """Configuration: environment variables (one env file set per bot) plus runtime overrides from the DB.
 
 Variable names of v1 are still accepted (BOT_TOKEN, BOT_OWNERS, GROUP_FREE_WILL_*, ...).
-``SHAPESINC_SHAPE_USERNAME`` is read as a fallback for ``PERSONA_NAME``.
 """
 
 from __future__ import annotations
@@ -63,9 +62,7 @@ class Settings(BaseSettings):
     memory_enabled: bool = True
 
     # --- Character --------------------------------------------------------------------------------
-    persona_name: str | None = Field(
-        default=None, validation_alias=AliasChoices("PERSONA_NAME", "SHAPESINC_SHAPE_USERNAME")
-    )
+    persona_name: str | None = None
     persona_prompt: str | None = None
     persona_file: Path | None = None
     timezone: str = "UTC"

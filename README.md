@@ -1,13 +1,13 @@
-# Telegram Character Bot
+# persona-telegram-bot
 
 A Telegram bot that plays a character: one-on-one chats, group chats and forum topics, with its own
 memory, vision (photos, stickers, GIFs, videos), voice transcription, documents and optional tools.
 It talks to any OpenAI-compatible API or natively to Anthropic and Google Gemini. One container per
 character; each keeps its own SQLite database.
 
-v2 is a rewrite of the single-file v1 (`bot.py`, still in git history), which depended on the
-Shapes.inc API. Shapes.inc no longer exists, so the bot now brings its own character, history and
-memory. See [Migrating from v1](#migrating-from-v1).
+v2 is a rewrite of the single-file v1 (`bot.py`, kept as the git tag `v1`), which depended on an
+external character service. The bot now brings its own character, history and memory. See
+[Migrating from v1](#migrating-from-v1).
 
 ## Contents
 
@@ -106,7 +106,7 @@ The first match wins:
 2. `<data dir>/persona.md`, `persona.txt`, `persona.json` or `persona.png`.
 3. `PERSONA_PROMPT`.
 
-`PERSONA_NAME` sets the name (v1's `SHAPESINC_SHAPE_USERNAME` still works); otherwise the card's name or
+`PERSONA_NAME` sets the name; otherwise the card's name or
 the bot's Telegram name is used. `/reloadpersona` reloads the file without a restart. Cards contribute
 description, personality, scenario, greeting (used by `/start`), example dialogue, system prompt and
 post-history instructions.
@@ -200,33 +200,34 @@ Operations:
 
 ## Migrating from v1
 
-The old version (one file, Shapes Inc API) is kept as the git tag `v1` for reference: `git checkout v1`.
+The old version is kept as the git tag `v1` for reference: `git checkout v1`.
 
 1. **Data directories are reused as they are.** On first start the database is migrated in place
    (versioned with `PRAGMA user_version`): settings, ignore list, activations and statistics are kept;
    the readable text of the stored v1 histories (last 50 messages per conversation, without the base64
    images that made some databases huge) is imported as conversation history; the old table is kept as
-   `legacy_conversation_histories` and the Shapes login tokens (`user_tokens`) are deleted. Back up the
+   `legacy_conversation_histories` and v1's stored login tokens (`user_tokens`) are deleted. Back up the
    `*_data` folders first anyway.
 2. **Permissions:** v1 ran as root, so `*_data` and the databases belong to root. v2 runs as uid 10001:
    `sudo chown -R 10001:10001 ./*_data`.
-3. **Env files:** keep `BOT_TOKEN`, `SHAPESINC_SHAPE_USERNAME` (or rename to `PERSONA_NAME`) and all
-   behaviour settings. Add to `common.env`: `LLM_PROVIDER`, `LLM_API_KEY`, optionally `LLM_MODEL`.
-   Add a character per bot (`<bot>_data/persona.md`, a card, or `PERSONA_PROMPT`) - Shapes kept the
-   character on its side, so this has to be written down once.
+3. **Env files:** keep `BOT_TOKEN` and all behaviour settings; the character's name is now
+   `PERSONA_NAME`. Add to `common.env`: `LLM_PROVIDER`, `LLM_API_KEY`, optionally `LLM_MODEL`.
+   Add a character per bot (`<bot>_data/persona.md`, a card, or `PERSONA_PROMPT`); v1 kept the
+   character with the external service, so this has to be written down once.
+   Variables of the old service are ignored.
 4. **Reclaim space** (optional, after checking the imported history): `docker compose run --rm <service>
    python -m tgbot drop-legacy` drops the old table and runs `VACUUM`.
 5. **Compose:** the new `docker-compose.yml` no longer needs the `DATABASE_PATH` environment entry (the
-   image sets it); otherwise services keep the same shape.
+   image sets it); otherwise services keep the same layout.
 
 | v1 | v2 |
 |---|---|
-| `SHAPESINC_API_KEY`, `SHAPESINC_APP_ID`, `SHAPES_API_BASE_URL`, `SHAPES_AUTH_BASE_URL` | removed: `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` |
-| `SHAPESINC_SHAPE_USERNAME` | `PERSONA_NAME` (old name still read) |
+| the old service's API settings | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` |
+| the old service's character name | `PERSONA_NAME` |
 | - | `PERSONA_PROMPT`, `PERSONA_FILE`: the character (see above) |
 | `PERCHANCE_USER_KEY` / `generate_anime_image` | removed (Perchance blocks server clients): `IMAGE_*` / `generate_image` (the old tool name in `ACTIVE_TOOLS` is mapped) |
 | `BING_AUTH_COOKIE`, `/imagine`, `/setbingcookie` | Bing Image Creator is dead; `/imagine` now uses `IMAGE_MODEL` |
-| `/auth_shapes`, `/cancel`, `/setperchancekey` | removed |
+| the old service's login command, `/cancel`, `/setperchancekey` | removed |
 | `ACTIVE_TOOLS=` (empty = no tools) | empty = default (all); use `ACTIVE_TOOLS=none` or `ENABLE_TOOL_USE=false` |
 | `web_search` via DuckDuckGo HTML | Kept as the keyless default, requested as v1 did; when DuckDuckGo answers with its bot check, Wikipedia answers instead. SearXNG / Brave take precedence when configured |
 | `GROUP_FREE_WILL_CONTEXT_MESSAGES` | same meaning (messages a free-will reply sees) |

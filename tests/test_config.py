@@ -12,7 +12,7 @@ def test_v1_env_names_and_csv_lists(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BOT_TOKEN", "1:abc")
     monkeypatch.setenv("BOT_OWNERS", "12, 34")
     monkeypatch.setenv("ALLOWED_CHATS", "-100123")
-    monkeypatch.setenv("SHAPESINC_SHAPE_USERNAME", "nova")
+    monkeypatch.setenv("PERSONA_NAME", "nova")
     monkeypatch.setenv("GROUP_FREE_WILL_ENABLED", "true")
     monkeypatch.setenv("ACTIVE_TOOLS", "calculator, generate_anime_image")
     from tgbot.config import Settings
@@ -68,7 +68,7 @@ async def test_provider_factory(provider: str, extra: dict, expected_name: str, 
 
 def test_provider_factory_errors() -> None:
     with pytest.raises(ConfigError, match="Unknown"):
-        build_provider(make_settings(llm_provider="shapes"))
+        build_provider(make_settings(llm_provider="nonexistent"))
     with pytest.raises(ConfigError, match="LLM_MODEL"):
         build_provider(make_settings(llm_provider="groq"))
     with pytest.raises(ConfigError, match="LLM_BASE_URL"):

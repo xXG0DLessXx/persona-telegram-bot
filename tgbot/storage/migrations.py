@@ -1,6 +1,6 @@
 """Versioned, in-place schema migrations (``PRAGMA user_version``).
 
-v1 databases exist in two shapes (both with user_version 0): an early one with only
+v1 databases exist in two layouts (both with user_version 0): an early one with only
 ``user_tokens``, ``conversation_histories``, ``activated_topics``, ``bot_settings`` and a later one that also
 has ``ignored_users``, ``message_stats`` and ``llm_stats``. Migration 1 normalises both (and creates a fresh
 DB); migration 2 adds the v2 tables and imports the readable text of old histories.
@@ -198,7 +198,7 @@ def migration_2_v2_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_message_stats_ts ON message_stats (message_timestamp);
         CREATE INDEX IF NOT EXISTS idx_llm_stats_ts ON llm_stats (timestamp);
 
-        -- Shapes.inc login tokens: the service is gone, the credentials are useless.
+        -- v1's login tokens of a discontinued service: the credentials are useless.
         DROP TABLE IF EXISTS user_tokens;
         """,
     )

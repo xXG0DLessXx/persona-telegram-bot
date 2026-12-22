@@ -1,4 +1,4 @@
-"""Long-term memory the character keeps itself (replaces the memory Shapes.inc used to provide)."""
+"""Long-term memory the character keeps itself."""
 
 from __future__ import annotations
 

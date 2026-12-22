@@ -37,10 +37,9 @@ HEARTBEAT_INTERVAL = 30.0
 
 
 def warn_about_legacy_env() -> None:
-    for name in ("SHAPESINC_API_KEY", "SHAPESINC_APP_ID", "SHAPES_API_BASE_URL", "PERCHANCE_USER_KEY",
-                 "BING_AUTH_COOKIE"):  # fmt: skip
+    for name in ("PERCHANCE_USER_KEY", "BING_AUTH_COOKIE"):
         if os.environ.get(name):
-            log.warning("%s is no longer used (Shapes.inc/Perchance/Bing are gone); see README 'Migrating'", name)
+            log.warning("%s is no longer used (Perchance and Bing are gone); see README 'Migrating'", name)
 
 
 async def heartbeat(path: Path) -> None:

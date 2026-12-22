@@ -1,4 +1,4 @@
-"""v1 databases (both shapes found in the wild) migrate forward in place. All data here is synthetic."""
+"""v1 databases (both layouts found in the wild) migrate forward in place. All data here is synthetic."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ HISTORY = [
 def make_v1(path: Path, *, late: bool) -> None:
     conn = sqlite3.connect(path)
     conn.executescript(EARLY_V1 + (LATE_V1_EXTRA if late else ""))
-    conn.execute("INSERT INTO user_tokens VALUES (7, 'shapes-token')")
+    conn.execute("INSERT INTO user_tokens VALUES (7, 'old-token')")
     conn.execute(
         "INSERT INTO conversation_histories VALUES (42, NULL, ?, '2025-08-23 10:00:00.000000')", (json.dumps(HISTORY),)
     )
@@ -64,7 +64,7 @@ def make_v1(path: Path, *, late: bool) -> None:
         conn.execute("INSERT INTO ignored_users VALUES (55, '2999-01-01 00:00:00+00:00', 'spam')")
         conn.execute("INSERT INTO message_stats VALUES (NULL, -100, 'Group', 7, '2025-08-23 10:00:00+00:00', 0)")
         conn.execute(
-            "INSERT INTO llm_stats VALUES (NULL, '2025-08-23 10:00:00+00:00', 42, 7, 'shapesinc/x', 10, 5, 15, 0,"
+            "INSERT INTO llm_stats VALUES (NULL, '2025-08-23 10:00:00+00:00', 42, 7, 'provider/x', 10, 5, 15, 0,"
             " 900, 0, 0)"
         )
     conn.commit()
@@ -103,7 +103,7 @@ async def test_v1_database_migrates_in_place(tmp_path: Path, late: bool) -> None
 
     conn = sqlite3.connect(path)
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert "user_tokens" not in tables  # dead Shapes credentials are removed
+    assert "user_tokens" not in tables  # dead v1 credentials are removed
     assert "legacy_conversation_histories" in tables and "conversation_histories" not in tables
     assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     # Running again is a no-op.
