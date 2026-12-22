@@ -200,6 +200,8 @@ Operations:
 
 ## Migrating from v1
 
+The old version (one file, Shapes Inc API) is kept as the git tag `v1` for reference: `git checkout v1`.
+
 1. **Data directories are reused as they are.** On first start the database is migrated in place
    (versioned with `PRAGMA user_version`): settings, ignore list, activations and statistics are kept;
    the readable text of the stored v1 histories (last 50 messages per conversation, without the base64
