@@ -1,5 +1,5 @@
 [project]
-name = "tgbot"
+name = "persona-telegram-bot"
 version = "2.0.0"
 description = "Telegram character bot with pluggable LLM providers (OpenAI-compatible, Anthropic, Gemini)"
 readme = "README.md"

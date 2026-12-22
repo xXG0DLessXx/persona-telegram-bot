@@ -4,7 +4,7 @@
 
 x-bot: &bot
   build: .
-  image: telegram-character-bot:2
+  image: persona-telegram-bot:2
   restart: unless-stopped
   networks: [telegram_bots_network]
   deploy:
